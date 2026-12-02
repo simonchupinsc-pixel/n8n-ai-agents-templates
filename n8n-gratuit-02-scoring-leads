@@ -1,0 +1,95 @@
+{
+  "name": "G02 - Scoring des leads (gratuit)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } },
+      "id": "g2-schedule",
+      "name": "Toutes les heures",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_PROSPECTS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Prospects" },
+        "options": {}
+      },
+      "id": "g2-read",
+      "name": "Lire les prospects",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Score selon les colonnes de la feuille Prospects : Poste, Taille (salariés), Pages_vues, Emails_ouverts, Email\nconst out = [];\nfor (const item of $input.all()) {\n  const p = item.json;\n  let score = 0;\n  const poste = (p['Poste'] || '').toLowerCase();\n  if (/directeur|gérant|fondateur|président|ceo/.test(poste)) score += 20;\n  const taille = Number(p['Taille'] || 0);\n  if (taille >= 10 && taille <= 200) score += 15;\n  if (Number(p['Pages_vues'] || 0) >= 3) score += 10;\n  if (Number(p['Emails_ouverts'] || 0) >= 3) score += 5;\n  const domaine = (p['Email'] || '').split('@')[1] || '';\n  if (/gmail|hotmail|yahoo|outlook/.test(domaine)) score -= 10;\n  out.push({ json: { ...p, Score: score } });\n}\nreturn out;"
+      },
+      "id": "g2-score",
+      "name": "Calcul du score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_PROSPECTS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Prospects" },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": ["Email"]
+        },
+        "options": {}
+      },
+      "id": "g2-write",
+      "name": "Écrire le score dans la feuille",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [720, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "s1", "leftValue": "={{ $json.Score }}", "rightValue": 80, "operator": { "type": "number", "operation": "gte" } }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "g2-if",
+      "name": "Score >= 80 ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [960, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "commercial1@exemple.fr",
+        "subject": "Prospect prioritaire ({{ $json.Score }} points)",
+        "message": "=Un prospect très qualifié vient d'être identifié : {{ $json['Email'] }}. Merci de le contacter en priorité.",
+        "options": {}
+      },
+      "id": "g2-mail",
+      "name": "Alerte prospect prioritaire",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1200, -100],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Toutes les heures": { "main": [[{ "node": "Lire les prospects", "type": "main", "index": 0 }]] },
+    "Lire les prospects": { "main": [[{ "node": "Calcul du score", "type": "main", "index": 0 }]] },
+    "Calcul du score": { "main": [[{ "node": "Écrire le score dans la feuille", "type": "main", "index": 0 }]] },
+    "Écrire le score dans la feuille": { "main": [[{ "node": "Score >= 80 ?", "type": "main", "index": 0 }]] },
+    "Score >= 80 ?": { "main": [[{ "node": "Alerte prospect prioritaire", "type": "main", "index": 0 }], []] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
