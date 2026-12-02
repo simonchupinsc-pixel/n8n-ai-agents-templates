@@ -1,0 +1,82 @@
+{
+  "name": "G09 - Demande d'avis Google après paiement (gratuit)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 10 }] } },
+      "id": "g9-schedule",
+      "name": "Chaque jour à 10h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_DEVIS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Devis" },
+        "options": {}
+      },
+      "id": "g9-read",
+      "name": "Lire les devis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Sélectionne les devis payés depuis au moins 2 jours, sans demande d'avis déjà envoyée\nconst maintenant = Date.now();\nconst aDemander = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  if ((d['Statut'] || '').toLowerCase() !== 'payé') continue;\n  if ((d['Avis_demandé'] || '') === 'oui') continue;\n  const jours = Math.floor((maintenant - new Date(d['Date_paiement']).getTime()) / 86400000);\n  if (jours < 2) continue;\n  aDemander.push({ json: { Référence: d['Référence'], Client: d['Client'], Email: d['Email'], Projet: d['Projet'] } });\n}\nreturn aDemander;"
+      },
+      "id": "g9-select",
+      "name": "Sélectionner les clients à remercier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.Email }}",
+        "subject": "Merci pour votre confiance",
+        "message": "={{ 'Bonjour ' + $json.Client + ',\\n\\nMerci de nous avoir confiés les travaux : ' + $json.Projet + '. Nous espérons que vous êtes satisfait du résultat.\\n\\nSi vous avez un moment, un avis sur Google nous aide beaucoup à faire connaître notre travail :\\nVOTRE_LIEN_AVIS_GOOGLE\\n\\nMerci encore, et bonne continuation.\\n\\nNom de l entreprise' }}",
+        "options": {}
+      },
+      "id": "g9-mail",
+      "name": "Envoyer la demande d'avis",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [720, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_DEVIS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Devis" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Référence": "={{ $('Sélectionner les clients à remercier').item.json.Référence }}",
+            "Avis_demandé": "oui"
+          },
+          "matchingColumns": ["Référence"]
+        },
+        "options": {}
+      },
+      "id": "g9-mark",
+      "name": "Marquer la demande d'avis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [960, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    }
+  ],
+  "connections": {
+    "Chaque jour à 10h": { "main": [[{ "node": "Lire les devis", "type": "main", "index": 0 }]] },
+    "Lire les devis": { "main": [[{ "node": "Sélectionner les clients à remercier", "type": "main", "index": 0 }]] },
+    "Sélectionner les clients à remercier": { "main": [[{ "node": "Envoyer la demande d'avis", "type": "main", "index": 0 }]] },
+    "Envoyer la demande d'avis": { "main": [[{ "node": "Marquer la demande d'avis", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
