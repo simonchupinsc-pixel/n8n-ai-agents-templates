@@ -1,0 +1,107 @@
+{
+  "name": "G05 - Alertes pipeline et rapport hebdomadaire (gratuit)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } },
+      "id": "g5-schedule-alertes",
+      "name": "Contrôle toutes les heures",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_PIPELINE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Pipeline" },
+        "options": {}
+      },
+      "id": "g5-read-alertes",
+      "name": "Lire le pipeline",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Colonnes attendues : Affaire, Montant, Étape, Dernière_activité (date AAAA-MM-JJ), Commercial\nconst alerts = [];\nconst now = Date.now();\nfor (const item of $input.all()) {\n  const a = item.json;\n  const montant = Number(a['Montant'] || 0);\n  const etape = (a['Étape'] || '').toLowerCase();\n  const jours = (now - new Date(a['Dernière_activité'] || 0).getTime()) / 86400000;\n  if (etape === 'négociation' && montant >= 50000) {\n    alerts.push({ json: { message: `Grosse affaire en négociation : ${a['Affaire']} (${montant} €). Commercial : ${a['Commercial']}.`, destinataire: a['Commercial'] } });\n  } else if (jours > 7 && !['gagnée', 'perdue'].includes(etape)) {\n    alerts.push({ json: { message: `Affaire à l'arrêt depuis ${Math.round(jours)} jours : ${a['Affaire']} (${montant} €).`, destinataire: a['Commercial'] } });\n  }\n}\nreturn alerts.length ? alerts : [];"
+      },
+      "id": "g5-filter",
+      "name": "Repérer les alertes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.destinataire }}",
+        "subject": "Alerte pipeline",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "g5-mail-alerte",
+      "name": "Envoyer l'alerte",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [720, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    },
+    {
+      "parameters": { "rule": { "interval": [{ "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 7 }] } },
+      "id": "g5-schedule-rapport",
+      "name": "Rapport chaque lundi à 7h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_PIPELINE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Pipeline" },
+        "options": {}
+      },
+      "id": "g5-read-rapport",
+      "name": "Lire le pipeline pour le rapport",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 300],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Total du pipeline actif par étape (hors affaires gagnées ou perdues)\nconst parEtape = {};\nlet total = 0;\nfor (const item of $input.all()) {\n  const a = item.json;\n  const etape = a['Étape'] || 'Non renseignée';\n  const montant = Number(a['Montant'] || 0);\n  parEtape[etape] = (parEtape[etape] || 0) + montant;\n  if (!['gagnée', 'perdue'].includes(etape.toLowerCase())) total += montant;\n}\nconst lignes = Object.entries(parEtape).map(([e, v]) => `- ${e} : ${v.toLocaleString('fr-FR')} €`);\nconst corps = `Rapport pipeline hebdomadaire\\n\\n${lignes.join('\\n')}\\n\\nTotal pipeline actif : ${total.toLocaleString('fr-FR')} €`;\nreturn [{ json: { corps } }];"
+      },
+      "id": "g5-report",
+      "name": "Préparer le rapport",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "direction@exemple.fr",
+        "subject": "Rapport pipeline hebdomadaire",
+        "message": "={{ $json.corps }}",
+        "options": {}
+      },
+      "id": "g5-mail-rapport",
+      "name": "Envoyer le rapport",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [720, 300],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Contrôle toutes les heures": { "main": [[{ "node": "Lire le pipeline", "type": "main", "index": 0 }]] },
+    "Lire le pipeline": { "main": [[{ "node": "Repérer les alertes", "type": "main", "index": 0 }]] },
+    "Repérer les alertes": { "main": [[{ "node": "Envoyer l'alerte", "type": "main", "index": 0 }]] },
+    "Rapport chaque lundi à 7h": { "main": [[{ "node": "Lire le pipeline pour le rapport", "type": "main", "index": 0 }]] },
+    "Lire le pipeline pour le rapport": { "main": [[{ "node": "Préparer le rapport", "type": "main", "index": 0 }]] },
+    "Préparer le rapport": { "main": [[{ "node": "Envoyer le rapport", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

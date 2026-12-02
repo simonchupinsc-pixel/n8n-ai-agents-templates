@@ -1,0 +1,111 @@
+{
+  "name": "G08 - Création de devis rapide avec agent IA (gratuit + clé IA)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Nouveau devis",
+        "formDescription": "Renseignez les informations essentielles. Le devis est créé et envoyé automatiquement.",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "Client", "requiredField": true },
+            { "fieldLabel": "Email", "fieldType": "email", "requiredField": true },
+            { "fieldLabel": "Projet", "requiredField": true },
+            { "fieldLabel": "Prestations", "fieldType": "textarea", "requiredField": true, "placeholder": "Ex. dépose baignoire, carrelage 12 m², pose douche" },
+            { "fieldLabel": "Montant", "fieldType": "number", "requiredField": true },
+            { "fieldLabel": "Délai", "placeholder": "Ex. 3 semaines" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "g8-form",
+      "name": "Formulaire de devis",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Numérotation séquentielle conservée par n8n (adapter le préfixe à celui de l'artisan)\nconst s = $getWorkflowStaticData('global');\ns.n = (s.n ?? 456) + 1;\nconst ref = `DEV-${String(s.n).padStart(4, '0')}`;\nconst f = $input.first().json;\nreturn [{ json: { ...f, Référence: ref } }];"
+      },
+      "id": "g8-ref",
+      "name": "Générer la référence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Rédige un email court et professionnel pour envoyer un devis à un client d'artisan.\n\nClient : {{ $json.Client }}\nProjet : {{ $json.Projet }}\nPrestations : {{ $json.Prestations }}\nDélai : {{ $json.Délai }}\nMontant TTC : {{ $json.Montant }} €\n\nRègles : français, vouvoiement, 6 à 8 lignes maximum. Reprends uniquement les prestations listées, sans en inventer. N'ajoute aucun prix ni délai qui ne figure pas ci-dessus. Termine par « Bien cordialement ». Ne mentionne pas l'intelligence artificielle.",
+        "options": { "temperature": 0.3 }
+      },
+      "id": "g8-llm",
+      "name": "Rédiger le mail d'accompagnement (IA)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "list", "value": "claude-haiku-4-5" },
+        "options": { "temperature": 0.3 }
+      },
+      "id": "g8-model",
+      "name": "Modèle Anthropic",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [480, 200],
+      "credentials": { "anthropicApi": { "id": "", "name": "Anthropic" } }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_DEVIS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Devis" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Référence": "={{ $('Générer la référence').item.json.Référence }}",
+            "Client": "={{ $('Générer la référence').item.json.Client }}",
+            "Email": "={{ $('Générer la référence').item.json.Email }}",
+            "Projet": "={{ $('Générer la référence').item.json.Projet }}",
+            "Montant": "={{ $('Générer la référence').item.json.Montant }}",
+            "Statut": "envoyé",
+            "Date_envoi": "={{ new Date().toISOString().slice(0, 10) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "g8-sheet",
+      "name": "Ajouter le devis à la feuille",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [720, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Générer la référence').item.json.Email }}",
+        "subject": "={{ 'Votre devis ' + $('Générer la référence').item.json.Référence + ' - ' + $('Générer la référence').item.json.Projet }}",
+        "message": "={{ $('Rédiger le mail d\\'accompagnement (IA)').item.json.text }}",
+        "options": {}
+      },
+      "id": "g8-mail",
+      "name": "Envoyer le devis au client",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [960, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Formulaire de devis": { "main": [[{ "node": "Générer la référence", "type": "main", "index": 0 }]] },
+    "Générer la référence": { "main": [[{ "node": "Rédiger le mail d'accompagnement (IA)", "type": "main", "index": 0 }]] },
+    "Rédiger le mail d'accompagnement (IA)": { "main": [[{ "node": "Ajouter le devis à la feuille", "type": "main", "index": 0 }]] },
+    "Ajouter le devis à la feuille": { "main": [[{ "node": "Envoyer le devis au client", "type": "main", "index": 0 }]] },
+    "Modèle Anthropic": { "ai_languageModel": [[{ "node": "Rédiger le mail d'accompagnement (IA)", "type": "ai_languageModel", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

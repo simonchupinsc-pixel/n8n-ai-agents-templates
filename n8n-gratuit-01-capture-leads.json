@@ -1,0 +1,75 @@
+{
+  "name": "G01 - Capture et répartition des leads (gratuit)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_FORMULAIRE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Réponses au formulaire 1" },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "id": "g1-trigger",
+      "name": "Nouvelle réponse Google Forms",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "credentials": { "googleSheetsTriggerOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Répartition en round-robin entre les commerciaux (liste à modifier)\nconst reps = ['commercial1@exemple.fr', 'commercial2@exemple.fr'];\nconst staticData = $getWorkflowStaticData('global');\nconst idx = staticData.index ?? 0;\nconst rep = reps[idx % reps.length];\nstaticData.index = idx + 1;\nconst lead = $input.first().json;\nreturn [{ json: { ...lead, commercial: rep, attribue_le: new Date().toISOString() } }];"
+      },
+      "id": "g1-assign",
+      "name": "Attribution au commercial",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_FORMULAIRE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Attributions" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Horodateur": "={{ $json.attribue_le }}",
+            "Nom": "={{ $json['Nom'] }}",
+            "Entreprise": "={{ $json['Entreprise'] }}",
+            "Email": "={{ $json['Email'] }}",
+            "Commercial": "={{ $json.commercial }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "g1-sheet",
+      "name": "Enregistrer l'attribution",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [480, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Attribution au commercial').item.json.commercial }}",
+        "subject": "Nouveau lead à traiter : {{ $('Attribution au commercial').item.json['Entreprise'] }}",
+        "message": "=Bonjour,\n\nUn nouveau lead vous est attribué.\n\nNom : {{ $('Attribution au commercial').item.json['Nom'] }}\nEntreprise : {{ $('Attribution au commercial').item.json['Entreprise'] }}\nEmail : {{ $('Attribution au commercial').item.json['Email'] }}\n\nMerci de le contacter dans l'heure.",
+        "options": {}
+      },
+      "id": "g1-mail",
+      "name": "Notifier le commercial",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [720, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Nouvelle réponse Google Forms": { "main": [[{ "node": "Attribution au commercial", "type": "main", "index": 0 }]] },
+    "Attribution au commercial": { "main": [[{ "node": "Enregistrer l'attribution", "type": "main", "index": 0 }]] },
+    "Enregistrer l'attribution": { "main": [[{ "node": "Notifier le commercial", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

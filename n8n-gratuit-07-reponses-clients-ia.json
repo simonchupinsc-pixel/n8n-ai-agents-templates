@@ -1,0 +1,137 @@
+{
+  "name": "G07 - Lecture des réponses clients avec agent IA (gratuit + clé IA)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "filters": { "readStatus": "unread", "labelIds": ["INBOX"] },
+        "options": {}
+      },
+      "id": "g7-trigger",
+      "name": "Nouveau mail reçu",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extrait l'adresse de l'expéditeur et le texte du mail\nconst brut = typeof $json.from === 'string' ? $json.from : JSON.stringify($json.from ?? '');\nconst trouve = brut.match(/[\\w.+-]+@[\\w.-]+\\.\\w+/);\nconst expediteur = trouve ? trouve[0].toLowerCase() : '';\nconst corps = ($json.snippet || $json.text || '').slice(0, 2000);\nreturn [{ json: { expediteur, corps, sujet: $json.subject || '' } }];"
+      },
+      "id": "g7-extract",
+      "name": "Extraire expediteur",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_DEVIS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Devis" },
+        "options": {}
+      },
+      "id": "g7-read",
+      "name": "Lire les devis",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [480, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Associe le mail au dernier devis en attente de cet expéditeur. Si aucun, le workflow s'arrête.\nconst { expediteur, corps, sujet } = $('Extraire expediteur').first().json;\nconst devis = $input.all().map(i => i.json).filter(l => (l['Email'] || '').toLowerCase() === expediteur && (l['Statut'] || '').toLowerCase() === 'envoyé');\nif (devis.length === 0) return [];\nconst d = devis[devis.length - 1];\nreturn [{ json: { Référence: d['Référence'], Client: d['Client'], Projet: d['Projet'], expediteur, corps, sujet } }];"
+      },
+      "id": "g7-match",
+      "name": "Associer au devis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.corps }}",
+        "schemaType": "fromAttributes",
+        "attributes": {
+          "attributes": [
+            { "name": "intention", "description": "Intention du client : accord, refus, question ou autre", "required": true },
+            { "name": "resume", "description": "Résumé de la réponse en une phrase, en français", "required": true },
+            { "name": "action", "description": "Action suggérée à l'artisan, en une phrase courte", "required": true }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "Tu classes les réponses de clients à des devis d'artisans. N'invente rien : si l'intention n'est pas claire, réponds autre."
+        }
+      },
+      "id": "g7-extractor",
+      "name": "Analyser la réponse (IA)",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.1,
+      "position": [960, 0]
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "list", "value": "claude-haiku-4-5" },
+        "options": { "temperature": 0 }
+      },
+      "id": "g7-model",
+      "name": "Modèle Anthropic",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [960, 200],
+      "credentials": { "anthropicApi": { "id": "", "name": "Anthropic" } }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_DEVIS" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Devis" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Référence": "={{ $('Associer au devis').item.json.Référence }}",
+            "Réponse_client": "oui",
+            "Intention": "={{ $json.output.intention }}",
+            "Résumé": "={{ $json.output.resume }}",
+            "Action_suggérée": "={{ $json.output.action }}",
+            "Date_réponse": "={{ new Date().toISOString().slice(0, 10) }}"
+          },
+          "matchingColumns": ["Référence"]
+        },
+        "options": {}
+      },
+      "id": "g7-write",
+      "name": "Écrire l'analyse dans la feuille",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1200, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "sendTo": "artisan@exemple.fr",
+        "subject": "={{ 'Réponse client : ' + $('Associer au devis').item.json.Client + ' (' + $('Associer au devis').item.json.Référence + ')' }}",
+        "message": "={{ 'Intention : ' + $json.output.intention + '\\n\\nRésumé : ' + $json.output.resume + '\\n\\nAction suggérée : ' + $json.output.action + '\\n\\nMessage du client :\\n' + $('Associer au devis').item.json.corps }}",
+        "options": {}
+      },
+      "id": "g7-notify",
+      "name": "Prévenir l'artisan",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1440, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Nouveau mail reçu": { "main": [[{ "node": "Extraire expediteur", "type": "main", "index": 0 }]] },
+    "Extraire expediteur": { "main": [[{ "node": "Lire les devis", "type": "main", "index": 0 }]] },
+    "Lire les devis": { "main": [[{ "node": "Associer au devis", "type": "main", "index": 0 }]] },
+    "Associer au devis": { "main": [[{ "node": "Analyser la réponse (IA)", "type": "main", "index": 0 }]] },
+    "Analyser la réponse (IA)": { "main": [[{ "node": "Écrire l'analyse dans la feuille", "type": "main", "index": 0 }]] },
+    "Écrire l'analyse dans la feuille": { "main": [[{ "node": "Prévenir l'artisan", "type": "main", "index": 0 }]] },
+    "Modèle Anthropic": { "ai_languageModel": [[{ "node": "Analyser la réponse (IA)", "type": "ai_languageModel", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

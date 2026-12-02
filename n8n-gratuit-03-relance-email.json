@@ -1,0 +1,106 @@
+{
+  "name": "G03 - Séquence de relance par email (gratuit)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_RELANCES" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Démos" },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "id": "g3-trigger",
+      "name": "Nouvelle démo terminée",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "credentials": { "googleSheetsTriggerOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json['Email'] }}",
+        "subject": "Merci pour notre échange, {{ $json['Prénom'] }}",
+        "message": "=Bonjour {{ $json['Prénom'] }},\n\nMerci pour le temps que vous m'avez accordé. Je vous envoie le récapitulatif de nos échanges.\n\nN'hésitez pas à me dire si vous souhaitez qu'on en reparle.\n\nBien à vous,\n{{ $json['Commercial'] }}",
+        "options": {}
+      },
+      "id": "g3-mail-j0",
+      "name": "Email J0 : remerciement",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [240, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    },
+    {
+      "parameters": { "amount": 2, "unit": "days" },
+      "id": "g3-wait-2",
+      "name": "Attendre 2 jours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [480, 0],
+      "webhookId": "g3-wait-2-id"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "r1", "leftValue": "={{ $('Nouvelle démo terminée').item.json['A répondu'] }}", "rightValue": "oui", "operator": { "type": "string", "operation": "notEquals" } }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "g3-if",
+      "name": "Pas encore de réponse ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Nouvelle démo terminée').item.json['Email'] }}",
+        "subject": "Une étude de cas pour votre activité",
+        "message": "=Bonjour {{ $('Nouvelle démo terminée').item.json['Prénom'] }},\n\nJe vous partage un cas client proche de votre activité, qui pourrait vous donner une idée concrète des résultats possibles.\n\nBien à vous,\n{{ $('Nouvelle démo terminée').item.json['Commercial'] }}",
+        "options": {}
+      },
+      "id": "g3-mail-j2",
+      "name": "Email J2 : étude de cas",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [960, -100],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    },
+    {
+      "parameters": { "amount": 3, "unit": "days" },
+      "id": "g3-wait-3",
+      "name": "Attendre 3 jours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1200, -100],
+      "webhookId": "g3-wait-3-id"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Nouvelle démo terminée').item.json['Commercial'] }}",
+        "subject": "À relancer manuellement : {{ $('Nouvelle démo terminée').item.json['Email'] }}",
+        "message": "=Pas de réponse après la séquence automatique. Relance à faire par téléphone ou LinkedIn.",
+        "options": {}
+      },
+      "id": "g3-mail-alerte",
+      "name": "Alerte relance manuelle",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1440, -100],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail" } }
+    }
+  ],
+  "connections": {
+    "Nouvelle démo terminée": { "main": [[{ "node": "Email J0 : remerciement", "type": "main", "index": 0 }]] },
+    "Email J0 : remerciement": { "main": [[{ "node": "Attendre 2 jours", "type": "main", "index": 0 }]] },
+    "Attendre 2 jours": { "main": [[{ "node": "Pas encore de réponse ?", "type": "main", "index": 0 }]] },
+    "Pas encore de réponse ?": { "main": [[{ "node": "Email J2 : étude de cas", "type": "main", "index": 0 }], []] },
+    "Email J2 : étude de cas": { "main": [[{ "node": "Attendre 3 jours", "type": "main", "index": 0 }]] },
+    "Attendre 3 jours": { "main": [[{ "node": "Alerte relance manuelle", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

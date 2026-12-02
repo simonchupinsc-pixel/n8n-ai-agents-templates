@@ -1,0 +1,63 @@
+{
+  "name": "G04 - Copie et normalisation des contacts (gratuit)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 10 }] } },
+      "id": "g4-schedule",
+      "name": "Toutes les 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_SOURCE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Contacts" },
+        "options": {}
+      },
+      "id": "g4-read",
+      "name": "Lire la feuille source",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [240, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nettoyage : emails en minuscules, noms en majuscule initiale, téléphones sans espaces\nconst out = [];\nfor (const item of $input.all()) {\n  const c = item.json;\n  const email = (c['Email'] || '').toLowerCase().trim();\n  if (!email) continue;\n  const nom = (c['Nom'] || '').replace(/\\b\\w/g, l => l.toUpperCase());\n  const tel = (c['Téléphone'] || '').replace(/\\s+/g, '');\n  out.push({ json: { Email: email, Nom: nom, Téléphone: tel, Entreprise: (c['Entreprise'] || '').trim() } });\n}\nreturn out;"
+      },
+      "id": "g4-clean",
+      "name": "Nettoyage des données",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "VOTRE_ID_FEUILLE_COPIE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Contacts" },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": ["Email"]
+        },
+        "options": {}
+      },
+      "id": "g4-write",
+      "name": "Mise à jour de la copie",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [720, 0],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "", "name": "Google Sheets" } }
+    }
+  ],
+  "connections": {
+    "Toutes les 10 minutes": { "main": [[{ "node": "Lire la feuille source", "type": "main", "index": 0 }]] },
+    "Lire la feuille source": { "main": [[{ "node": "Nettoyage des données", "type": "main", "index": 0 }]] },
+    "Nettoyage des données": { "main": [[{ "node": "Mise à jour de la copie", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
