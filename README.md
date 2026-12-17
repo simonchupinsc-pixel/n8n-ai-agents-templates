@@ -58,8 +58,6 @@ Le script suivant vérifie que les workflows sont des JSON valides, qu’ils con
 python3 scripts/validate_workflows.py
 ```
 
-La même validation est exécutée par GitHub Actions à chaque push et pull request.
-
 ## Contribuer
 
 Les corrections et nouveaux modèles sont bienvenus. Consultez [CONTRIBUTING.md](CONTRIBUTING.md) avant d’ouvrir une pull request. Pour signaler un problème de sécurité sans publier de secret, consultez [SECURITY.md](SECURITY.md).
